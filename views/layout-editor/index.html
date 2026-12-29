@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>传话筒布局编辑器</title>
+  <style>
+    :root { font: 14px/1.5 system-ui, sans-serif; color: #e8eaf2; background: #11131a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; background: #1b1e29; border-bottom: 1px solid #343847; }
+    h1 { font-size: 16px; margin: 0 auto 0 0; }
+    label { display: inline-flex; align-items: center; gap: 6px; color: #c7cad5; }
+    input { width: 110px; padding: 7px 9px; color: inherit; background: #11131a; border: 1px solid #454a5c; border-radius: 6px; }
+    input[type=password] { width: 150px; }
+    button, a { font: inherit; color: #fff; text-decoration: none; background: #6555d9; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+    a { background: #303545; }
+    #status { padding: 6px 16px; color: #aeb4c5; background: #151721; }
+    iframe { flex: 1; width: 100%; min-height: 70vh; border: 0; background: #fff; }
+    .hint { color: #aeb4c5; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>传话筒布局编辑器</h1>
+    <label>端口 <input id="port" inputmode="numeric" value="18765" aria-label="插件 WebUI 端口" /></label>
+    <label>访问 Token <input id="token" type="password" autocomplete="off" placeholder="未设置时留空" aria-label="插件 WebUI Token" /></label>
+    <button id="connect" type="button">连接</button>
+    <a id="external" target="_blank" rel="noopener noreferrer">新窗口打开</a>
+    <span class="hint">Token 仅用于本次连接</span>
+  </header>
+  <div id="status" role="status">正在连接插件 WebUI…</div>
+  <iframe id="editor" title="传话筒布局编辑器" referrerpolicy="no-referrer"></iframe>
+  <script src="./app.js" type="module"></script>
+</body>
+</html>

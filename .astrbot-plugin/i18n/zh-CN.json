@@ -1,0 +1,8 @@
+{
+  "views": {
+    "layout-editor": {
+      "title": "传话筒布局编辑器",
+      "description": "在 AstrBot WebUI 侧边栏中打开传话筒布局编辑器。"
+    }
+  }
+}

@@ -5,7 +5,7 @@
 
 ## 公网环境请注意配置token！  点个star谢谢喵
 ## ✨ BUG反馈群：870543663 ✨
-> **当前版本：v2.4.9**
+> **当前版本：v2.5.0**
 
 ![views](https://count.getloli.com/get/@astrbotchuanhuatong?theme=booru-jaypee)
 
@@ -66,6 +66,14 @@
 
 ---
 
+## AstrBot 侧边栏 WebUI
+
+从 v2.5.0 起，布局编辑器可通过 AstrBot 插件可视化视图打开。插件重载后，在 WebUI 的插件详情页打开 **传话筒布局编辑器**。该入口会嵌入插件原有布局编辑器服务，因此保留现有预设、素材管理和渲染预览功能。
+
+首次打开时填写插件 WebUI 监听端口（默认 `18765`）。如果配置了 `webui_token`，也需要在页面中输入相同 token。插件视图受 AstrBot iframe 沙箱保护，连接信息不会持久化。AstrBot 使用 HTTPS 时，浏览器可能会拦截 HTTP 插件服务的内嵌页面，此时可使用页面提供的“新窗口打开”入口，或为插件 WebUI 配置 HTTPS 反向代理。
+
+该视图遵循 AstrBot 插件可视化视图目录规范，入口位于 `views/layout-editor/index.html`，中英文标题位于 `.astrbot-plugin/i18n/`。独立 WebUI 地址仍可用，默认是 `http://127.0.0.1:18765`。
+
 ## 安装与启用
 
 1. **复制插件目录**
@@ -74,7 +82,7 @@
 
 2. **在 AstrBot 中启用插件**
    - 打开 AstrBot WebUI → **插件管理**，启用 `传话筒（astrbot_plugin_chuanhuatong）`。
-   - 如有需要，可先点击“配置”按钮预设端口、情绪标签、渲染阈值等。
+   - 如有需要，可先点击“配置”按钮预设端口、情绪标签、渲染阈值等。插件重载后，可在插件详情页打开侧边栏布局编辑器。
 
 3. **确认 WebUI 端口**
    - 默认 WebUI 监听：`http://127.0.0.1:18765`

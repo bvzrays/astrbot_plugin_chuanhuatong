@@ -1,0 +1,8 @@
+{
+  "views": {
+    "layout-editor": {
+      "title": "Chuanhuatong Layout Editor",
+      "description": "Open the Chuanhuatong layout editor in AstrBot WebUI."
+    }
+  }
+}
