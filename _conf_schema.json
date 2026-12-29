@@ -90,28 +90,6 @@
     "default": "请在每一次回复的开头添加一条情绪标签（包括且仅限 {tags} 中的一个）作为文本前缀。【警告⚠️】：工具调用响应时切勿添加表情标签！！！"
   },
 
-  "webui_enabled": {
-    "type": "bool",
-    "description": "是否启动文本框拖拽 WebUI",
-    "default": true
-  },
-
-  "webui_host": {
-    "type": "string",
-    "description": "WebUI 监听地址，本地可设置127.0.0.1",
-    "default": "0.0.0.0"
-  },
-  "webui_port": {
-    "type": "int",
-    "description": "WebUI 端口，可设置为astrbot现成端口（6180-6200）",
-    "default": 18765
-  },
-  "webui_token": {
-    "type": "string",
-    "description": "访问 WebUI 时需要附带的 token，可留空，服务器用户务必添加",
-    "default": ""
-  },
-
   "emotion_sets": {
     "type": "list",
     "description": "情绪标签及其对应的立绘文件夹、展示文本与颜色，若不填则使用默认",

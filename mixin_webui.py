@@ -3,12 +3,15 @@
 import asyncio
 import base64
 import json
+import mimetypes
 import os
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import aiohttp
 from aiohttp import web
 from astrbot.api import logger
+from astrbot.api.web import PluginUploadFile, error_response, json_response, request
 
 
 class WebUIMixin:
@@ -38,13 +41,11 @@ class WebUIMixin:
     # ------------------------------------------------------------------
 
     async def _ensure_webui(self):
-        if not self._cfg_bool("webui_enabled", True):
-            return
         async with self._web_lock:
             if self._web_runner:
                 return
-            host = str(self.cfg().get("webui_host", "127.0.0.1"))
-            port = int(self.cfg().get("webui_port", 18765))
+            host = "127.0.0.1"
+            port = 0
             app = web.Application()
             app.add_routes(
                 [
@@ -79,7 +80,9 @@ class WebUIMixin:
             self._web_site = web.TCPSite(self._web_runner, host, port)
             try:
                 await self._web_site.start()
-                logger.info("[传话筒] WebUI 已启动: http://%s:%s", host, port)
+                sockets = getattr(getattr(self._web_site, "_server", None), "sockets", None) or []
+                self._webui_port = int(sockets[0].getsockname()[1]) if sockets else None
+                logger.info("[传话筒] AstrBot 内置布局编辑器服务已就绪")
             except OSError as exc:
                 bind_errnos = {10048, 98, 48}
                 if exc.errno in bind_errnos or getattr(exc, "winerror", None) in bind_errnos:
@@ -87,12 +90,183 @@ class WebUIMixin:
                     self._web_site = None
                     self._web_runner = None
                     self._web_app = None
+                    self._webui_port = None
                 else:
                     raise
 
     async def initialize(self):
+        plugin_id = self.PLUGIN_ID
+        self.context.register_web_api(
+            f"/{plugin_id}/webui-proxy",
+            self._bridge_webui_proxy,
+            ["POST"],
+            "Proxy layout editor API requests through AstrBot plugin view bridge",
+        )
+        self.context.register_web_api(
+            f"/{plugin_id}/webui-upload/<metadata>",
+            self._bridge_webui_upload,
+            ["POST"],
+            "Upload layout editor assets through AstrBot plugin view bridge",
+        )
+        self.context.register_web_api(
+            f"/{plugin_id}/view-assets/<kind>/<path:name>",
+            self._bridge_view_asset,
+            ["GET"],
+            "Read layout editor assets through AstrBot plugin view bridge",
+        )
         await self._ensure_webui()
         self._emotion_meta()
+
+    def _is_allowed_proxy_request(self, path: str, method: str) -> bool:
+        allowed = {
+            ("/api/config", "GET"),
+            ("/api/config", "POST"),
+            ("/api/layout/reset", "POST"),
+            ("/api/presets", "GET"),
+            ("/api/presets/save", "POST"),
+            ("/api/presets/load", "POST"),
+            ("/api/preview-assets", "GET"),
+            ("/api/preview/generate", "POST"),
+            ("/api/components", "GET"),
+            ("/api/components/upload", "POST"),
+            ("/api/emotions/save", "POST"),
+            ("/api/emotions/reset", "POST"),
+            ("/api/personas", "GET"),
+            ("/api/persona-bindings", "GET"),
+            ("/api/persona-bindings/save", "POST"),
+            ("/api/persona-bindings/delete", "POST"),
+        }
+        if (path, method) in allowed:
+            return True
+        if method != "GET":
+            return False
+        prefixes = (
+            "/api/components/raw/",
+            "/api/backgrounds/raw/",
+            "/api/characters/raw/",
+            "/api/fonts/raw/",
+        )
+        return any(path.startswith(prefix) and len(path) > len(prefix) for prefix in prefixes)
+
+    async def _call_local_webui(
+        self,
+        path: str,
+        method: str,
+        query: dict[str, Any] | None = None,
+        payload: dict[str, Any] | None = None,
+        upload: tuple[bytes, str, str, dict[str, str]] | None = None,
+    ):
+        if not self._web_site or not self._webui_port:
+            return error_response("Layout editor service is unavailable", status_code=503)
+        if not self._is_allowed_proxy_request(path, method):
+            return error_response("Unsupported layout editor request", status_code=400)
+
+        headers: dict[str, str] = {}
+        token = self._get_token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
+        try:
+            timeout = aiohttp.ClientTimeout(total=90)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                kwargs: dict[str, Any] = {
+                    "params": query or {},
+                    "headers": headers,
+                }
+                if upload:
+                    data, filename, content_type, fields = upload
+                    form = aiohttp.FormData()
+                    form.add_field("file", data, filename=filename, content_type=content_type)
+                    for key, value in fields.items():
+                        form.add_field(key, value)
+                    kwargs["data"] = form
+                elif method == "POST":
+                    kwargs["json"] = payload or {}
+                async with session.request(
+                    method,
+                    f"http://127.0.0.1:{self._webui_port}{path}",
+                    **kwargs,
+                ) as response:
+                    raw = await response.read()
+                    return json_response(
+                        {
+                            "status": response.status,
+                            "content_type": response.headers.get("Content-Type", "application/octet-stream"),
+                            "body_base64": base64.b64encode(raw).decode("ascii"),
+                        }
+                    )
+        except Exception as exc:
+            logger.warning("[传话筒] 插件视图 API 转发失败：%s", exc)
+            return error_response("Layout editor request failed", status_code=502)
+
+    async def _bridge_webui_proxy(self):
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("Invalid proxy payload")
+        path = str(payload.get("path", ""))
+        method = str(payload.get("method", "GET")).upper()
+        query_raw = payload.get("query", "{}")
+        try:
+            query = json.loads(query_raw) if isinstance(query_raw, str) else query_raw
+        except (TypeError, json.JSONDecodeError):
+            return error_response("Invalid query payload")
+        if not isinstance(query, dict):
+            return error_response("Invalid query payload")
+        body = payload.get("body", {})
+        if body is not None and not isinstance(body, dict):
+            return error_response("Invalid request body")
+        return await self._call_local_webui(path, method, query=query, payload=body)
+
+    async def _bridge_webui_upload(self, metadata: str):
+        try:
+            padded = metadata + "=" * (-len(metadata) % 4)
+            details = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        except Exception:
+            return error_response("Invalid upload metadata")
+        if not isinstance(details, dict):
+            return error_response("Invalid upload metadata")
+        path = str(details.get("path", ""))
+        query = details.get("query", {})
+        fields = details.get("fields", {})
+        if path != "/api/components/upload" or not isinstance(query, dict) or not isinstance(fields, dict):
+            return error_response("Unsupported upload request")
+        files = await request.files()
+        upload = files.get("file")
+        if not isinstance(upload, PluginUploadFile):
+            return error_response("Missing uploaded file")
+        raw = await upload.read()
+        normalized_fields = {str(key): str(value) for key, value in fields.items()}
+        return await self._call_local_webui(
+            path,
+            "POST",
+            query=query,
+            upload=(raw, str(upload.filename or "upload.bin"), str(upload.content_type or "application/octet-stream"), normalized_fields),
+        )
+
+    async def _bridge_view_asset(self, kind: str, name: str):
+        resolvers = {
+            "bg": self._resolve_background_file,
+            "char": self._resolve_character_file,
+            "font": self._resolve_font_path,
+            "comp": self._resolve_component_path,
+        }
+        resolver = resolvers.get(kind)
+        if resolver is None:
+            return error_response("Unsupported asset kind", status_code=404)
+        path = await asyncio.to_thread(resolver, name)
+        if not path:
+            return error_response("Asset not found", status_code=404)
+        try:
+            data = await asyncio.to_thread(Path(path).read_bytes)
+        except OSError:
+            return error_response("Asset not found", status_code=404)
+        content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        return json_response(
+            {
+                "content_type": content_type,
+                "data_base64": base64.b64encode(data).decode("ascii"),
+            }
+        )
 
     async def terminate(self):
         async with self._web_lock:
@@ -103,6 +277,7 @@ class WebUIMixin:
                 await self._web_runner.cleanup()
                 self._web_runner = None
             self._web_app = None
+            self._webui_port = None
 
     # ------------------------------------------------------------------
     # WebUI Handlers - Config & Layout

@@ -4,25 +4,26 @@
 
 ## 当前布局编辑器接入方式
 
-`views/layout-editor/` 是 AstrBot 侧边栏中的入口页。它嵌入插件已有的独立编辑器服务，避免复制或重写已经成熟的布局编辑、预设、素材上传和预览逻辑。入口页默认连接当前 AstrBot 主机的 `18765` 端口。若插件配置中修改了 `webui_port`，可在入口页切换端口。配置 `webui_token` 时，在入口页输入相同 Token。
+`views/layout-editor/` 是 AstrBot 托管的完整布局编辑器页面。前端通过 AstrBot 插件视图 bridge 调用插件 API。现有 aiohttp handlers 继续负责业务逻辑，但只监听回环地址和系统分配的临时端口，由插件 API 在服务端转发请求。浏览器不直接连接该服务，也无需配置端口或 Token。
 
-入口页不会持久化端口和 Token。该 Token 会作为查询参数发送到独立 WebUI，因此应只在可信的 AstrBot 管理员浏览器中使用。公网或云服务器部署时必须配置强 Token，并使用 HTTPS 反向代理。HTTPS 页面嵌入 HTTP 服务可能被浏览器的混合内容策略拦截，可使用新窗口入口，或为独立 WebUI 配置 HTTPS。
+插件视图 API 由 AstrBot Dashboard 会话鉴权。Docker 和云服务器只需按 AstrBot 自身要求开放 WebUI，无需给插件编辑器额外开放端口。
 
 ## 关键文件
 
-- `views/layout-editor/index.html`：AstrBot 插件视图入口。
-- `views/layout-editor/app.js`：连接已有 WebUI 服务的轻量客户端。
+- `views/layout-editor/index.html`：AstrBot 插件视图编辑器页面。
+- `views/layout-editor/bridge-proxy.js`：将现有前端请求转发到 AstrBot 插件视图 bridge。
+- `views/layout-editor/app.js`：布局编辑器前端。
 - `.astrbot-plugin/i18n/zh-CN.json` 和 `en-US.json`：视图标题和描述。
-- `mixin_webui.py`：独立 WebUI 的路由、认证和 API 生命周期。
+- `mixin_webui.py`：布局 API 路由，以及仅供服务端代理使用的本地 aiohttp handlers。
 
 ## 验证步骤
 
 1. 在当前 AstrBot 版本中启用或重载插件。
 2. 打开插件详情页，确认 `传话筒布局编辑器` 视图入口存在。
-3. 确认 `webui_enabled` 已启用，并使用配置的端口和 Token 连接。
-4. 检查布局读取、保存、预设和预览等现有功能仍由独立编辑器提供。
+3. 检查配置、预设、预览、上传、字体和背景读取都通过 AstrBot 插件视图 bridge 工作。
+4. 确认浏览器没有对插件自身端口的请求。
 
-本插件侧边栏入口目前是受 AstrBot 管理的视图壳层，编辑器的数据请求仍由插件独立 WebUI 服务处理。未来若将后端迁移到 AstrBot `context.register_web_api()` 与 view bridge，应同时迁移所有 JSON、文件、预览和上传接口，并为资源访问及鉴权补充测试。
+编辑器业务仍由原有 aiohttp handlers 处理，AstrBot `context.register_web_api()` 为插件视图提供受认证的 bridge 入口。文件类操作也通过 bridge 安全转发。
 
 ## 在线内置资源
 

@@ -3,9 +3,9 @@
 #  ✨ 传话筒（astrbot_plugin_chuanhuatong）✨
 <img width="200" height="200" alt="image" src="https://github.com/user-attachments/assets/6af41d2d-f0d1-4be5-a656-b1fe748c8a5d" />
 
-## 公网环境请注意配置token！  点个star谢谢喵
+## 公网部署请启用 AstrBot WebUI 登录保护！  点个star谢谢喵
 ## ✨ BUG反馈群：870543663 ✨
-> **当前版本：v2.6.1**
+> **当前版本：v2.6.2**
 
 ![views](https://count.getloli.com/get/@astrbotchuanhuatong?theme=booru-jaypee)
 
@@ -68,11 +68,9 @@
 
 ## AstrBot 侧边栏 WebUI
 
-布局编辑器可通过 AstrBot 插件可视化视图打开。插件重载后，在 WebUI 的插件详情页打开 **传话筒布局编辑器**。该入口会嵌入插件原有布局编辑器服务，因此保留现有预设、素材管理和渲染预览功能。
+插件重载后，在 AstrBot WebUI 的插件详情页打开 **传话筒布局编辑器**。编辑器页面和操作 API 都由 AstrBot WebUI 托管，并使用当前 Dashboard 会话鉴权。
 
-首次打开时填写插件 WebUI 监听端口（默认 `18765`）。如果配置了 `webui_token`，也需要在页面中输入相同 token。插件视图受 AstrBot iframe 沙箱保护，连接信息不会持久化。AstrBot 使用 HTTPS 时，浏览器可能会拦截 HTTP 插件服务的内嵌页面，此时可使用页面提供的“新窗口打开”入口，或为插件 WebUI 配置 HTTPS 反向代理。
-
-该视图遵循 AstrBot 插件可视化视图目录规范，入口位于 `views/layout-editor/index.html`，中英文标题位于 `.astrbot-plugin/i18n/`。独立 WebUI 地址仍可用，默认是 `http://127.0.0.1:18765`。
+该视图遵循 AstrBot 插件可视化视图目录规范，入口位于 `views/layout-editor/index.html`，中英文标题位于 `.astrbot-plugin/i18n/`。页面和 API 均由 AstrBot WebUI 托管，无需单独设置插件端口或访问 Token。
 
 ### 在线字体与内置背景
 
@@ -86,56 +84,23 @@
 
 2. **在 AstrBot 中启用插件**
    - 打开 AstrBot WebUI → **插件管理**，启用 `传话筒（astrbot_plugin_chuanhuatong）`。
-   - 如有需要，可先点击“配置”按钮预设端口、情绪标签、渲染阈值等。插件重载后，可在插件详情页打开侧边栏布局编辑器。
-
-3. **确认 WebUI 端口**
-   - 默认 WebUI 监听：`http://127.0.0.1:18765`
-   - 可在配置中修改 `webui_host` / `webui_port`，请确保端口未被其他程序占用，若无法进入webui则优先检查防火墙，再尝试重启bot框架。
+   - 如有需要，可先点击“配置”按钮设置情绪标签、渲染阈值等。插件重载后，在插件详情页打开侧边栏布局编辑器。
 
 <img width="1004" height="1079" alt="image" src="https://github.com/user-attachments/assets/f1af9e28-2d45-4a4b-9c51-1dfbdbd746cd" />
 
 
 ## Docker/云服务器部署
 
-### WebUI 远程访问配置
+### WebUI 访问
 
-插件默认配置为 `webui_host: 0.0.0.0`，支持远程访问。在 Docker 环境下：
-
-1. **确保端口映射**
-   ```bash
-   docker run -p 18765:18765 ...
-   ```
-   或使用 docker-compose：
-   ```yaml
-   ports:
-     - "18765:18765"
-   ```
-#### 若docker懒得搞映射可以直接使用如图所示的astrbot自带映射端口，即6180——6200，自行选择配置即可 
-<img width="845" height="261" alt="image" src="https://github.com/user-attachments/assets/042805d4-8d14-4f24-ac4c-fc6d5d62a1d9" />
-
-2. **检查防火墙/安全组**
-   - 云服务器需要在安全组中开放 `18765` 端口（TCP）
-   - 本地防火墙也需要允许该端口
-
-3. **访问地址**
-   - 通过 `http://<服务器IP>:18765` 访问
-   - 如果设置了 `webui_token`，访问时需携带：`http://<服务器IP>:18765?token=你的token`
-
-
-### 常见问题
-
-- **无法远程访问**：检查 `webui_host` 是否为 `0.0.0.0`（默认已设置）
-- **端口被占用**：修改 `webui_port` 配置或检查容器端口映射
-- **连接被拒绝**：检查防火墙/安全组规则
-<img width="492" height="170" alt="image" src="https://github.com/user-attachments/assets/f368056a-7c0b-48fb-9ade-5448562cbdbe" />
+布局编辑器内置在 AstrBot WebUI 插件视图中。Docker 或云服务器部署时，只需按 AstrBot 自身的部署方式开放并访问 AstrBot WebUI，不需要额外映射插件端口。
 
 ---
 
 ## WebUI 布局编辑器
 
 - **访问方式**
-  - 浏览器打开：`http://127.0.0.1:18765?token=你的webui_token`
-  - 或在请求头中携带：`Authorization: Bearer <token>`
+  - 打开 AstrBot WebUI 的插件详情页，再选择“传话筒布局编辑器”。页面 API 使用 AstrBot 插件视图 bridge 鉴权。
 
 - **画布与图层**
   - 可在画布中直接拖拽 / 缩放以下元素：
@@ -280,8 +245,6 @@ AstrBot/data/plugin_data/astrbot_plugin_chuanhuatong/
   - `image_type`：输出图片格式，支持 `png` / `jpeg`。
 
 - **WebUI 访问**
-  - `webui_host` / `webui_port`：WebUI 监听地址与端口。
-  - `webui_token`：访问 WebUI 所需的 token。
 
 ---
 

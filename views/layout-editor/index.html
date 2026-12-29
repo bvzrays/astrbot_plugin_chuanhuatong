@@ -1,37 +1,308 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <title>传话筒布局编辑器</title>
-  <style>
-    :root { font: 14px/1.5 system-ui, sans-serif; color: #e8eaf2; background: #11131a; }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
-    header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; background: #1b1e29; border-bottom: 1px solid #343847; }
-    h1 { font-size: 16px; margin: 0 auto 0 0; }
-    label { display: inline-flex; align-items: center; gap: 6px; color: #c7cad5; }
-    input { width: 110px; padding: 7px 9px; color: inherit; background: #11131a; border: 1px solid #454a5c; border-radius: 6px; }
-    input[type=password] { width: 150px; }
-    button, a { font: inherit; color: #fff; text-decoration: none; background: #6555d9; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; }
-    a { background: #303545; }
-    #status { padding: 6px 16px; color: #aeb4c5; background: #151721; }
-    iframe { flex: 1; width: 100%; min-height: 70vh; border: 0; background: #fff; }
-    .hint { color: #aeb4c5; font-size: 12px; }
-  </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>传话筒 · 布局编辑器</title>
+  <script>
+    (function () {
+      const token = new URLSearchParams(location.search).get('token') || '';
+      const suffix = token ? `?token=${encodeURIComponent(token)}` : '';
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = `styles.css${suffix}`;
+      document.head.appendChild(link);
+    })();
+  </script>
 </head>
 <body>
-  <header>
-    <h1>传话筒布局编辑器</h1>
-    <label>端口 <input id="port" inputmode="numeric" value="18765" aria-label="插件 WebUI 端口" /></label>
-    <label>访问 Token <input id="token" type="password" autocomplete="off" placeholder="未设置时留空" aria-label="插件 WebUI Token" /></label>
-    <button id="connect" type="button">连接</button>
-    <a id="external" target="_blank" rel="noopener noreferrer">新窗口打开</a>
-    <span class="hint">Token 仅用于本次连接</span>
-  </header>
-  <div id="status" role="status">正在连接插件 WebUI…</div>
-  <iframe id="editor" title="传话筒布局编辑器" referrerpolicy="no-referrer"></iframe>
-  <script src="./app.js" type="module"></script>
+
+  <div class="app">
+    <header>
+      <div>
+        <h1>传话筒</h1>
+        <p>Rich Text Layout Editor</p>
+      </div>
+      <div style="display:flex; gap:10px;">
+        <button class="btn-secondary" id="previewBtn">生成预览</button>
+        <button class="btn-secondary" id="resetBtn">重置</button>
+        <button class="btn-primary" id="saveDefaultBtn">保存默认布局</button>
+      </div>
+    </header>
+
+    <div class="main">
+      <div class="stage-area">
+        <div class="stage-wrapper">
+          <div id="stage">
+            <div id="characterHandle" class="layer-box" style="border-style:dotted; background:none;">
+              <img id="charPreview" alt="" />
+              <div class="resize-handle"></div>
+            </div>
+
+            <div id="textBox" class="layer-box">
+              <span class="textbox-placeholder">主文本区域</span>
+              <div class="resize-handle"></div>
+            </div>
+
+            <div id="overlayContainer"></div>
+
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div id="status"></div>
+        <div class="panel-section">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">预设管理</div>
+          <div class="panel-content">
+            <div class="preset-status" id="presetStatus">当前预设：未应用（编辑默认布局）</div>
+            <div class="preset-row">
+              <select id="presetSelect">
+                <option value="">选择一个预设</option>
+              </select>
+              <button class="btn-secondary" id="loadPresetBtn">应用预设</button>
+            </div>
+            <div class="preset-actions">
+              <button class="btn-ghost" id="overridePresetBtn" disabled>覆盖当前预设</button>
+              <button class="btn-primary" id="savePresetBtn">另存为预设</button>
+            </div>
+            <p class="helper-text">也可以在对话里发送"/切换预设 名称"快速切换。</p>
+          </div>
+        </div>
+
+        <div class="panel-section collapsed">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">人格预设绑定</div>
+          <div class="panel-content">
+            <p class="helper-text">选择一个人格（Persona）和预设（Preset）后绑定，渲染时按"会话预设 &gt; 人格绑定 &gt; 全局布局"优先级匹配。</p>
+            <div class="preset-row">
+              <select id="personaSelect">
+                <option value="">选择人格</option>
+              </select>
+              <select id="personaPresetSelect">
+                <option value="">选择预设</option>
+              </select>
+              <button class="btn-primary" id="bindPersonaPresetBtn">绑定</button>
+            </div>
+            <div class="preset-status" id="personaBindingStatus"></div>
+            <div id="personaBindingList"></div>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">画布与背景</div>
+          <div class="panel-content">
+            <div class="grid-2">
+              <div><label>宽 (px)</label><input type="number" data-field="canvas_width" min="400"></div>
+              <div><label>高 (px)</label><input type="number" data-field="canvas_height" min="400"></div>
+            </div>
+            <div class="grid-2">
+              <div><label>背景色</label><input type="color" id="backgroundColorInput"></div>
+              <div><label>背景图</label><select id="backgroundAssetSelect"></select></div>
+            </div>
+            <div class="form-group">
+              <label>背景分组（__auto__ 为全部随机）</label>
+              <select id="backgroundGroupSelect"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-section collapsed">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">立绘 (Character)</div>
+          <div class="panel-content">
+            <label>角色分组</label>
+            <select id="characterRoleSelect" data-field="character_role">
+              <option value="__auto__">自动匹配（全部角色）</option>
+            </select>
+            <p class="helper-text">选择角色组后会自动记录在预设中，渲染时按情绪匹配该角色的差分。</p>
+            <label>预览立绘</label>
+            <select id="characterAssetSelect"></select>
+            <div class="grid-2">
+              <div><label>左边距</label><input type="number" data-field="character_left"></div>
+              <div><label>底边距</label><input type="number" data-field="character_bottom"></div>
+              <div><label>宽度</label><input type="number" data-field="character_width"></div>
+              <div><label>层级 (Z)</label><input type="number" data-field="character_z_index"></div>
+            </div>
+            <div class="form-group">
+              <label>立绘缩放模式</label>
+              <select id="characterFitModeSelect" data-field="character_fit_mode">
+                <option value="fixed_width">固定宽度（沿用右侧宽度）</option>
+                <option value="uniform_height">统一高度（自动等比例）</option>
+              </select>
+            </div>
+            <div class="grid-2">
+              <div><label>统一高度 (px)</label><input type="number" data-field="character_uniform_height"></div>
+              <div><label>顶部偏移 (px)</label><input type="number" data-field="character_top"></div>
+            </div>
+            <div class="toggle-row" style="margin-top:8px;">
+              <input type="checkbox" id="characterAlignBottomInput" />
+              <span>同底对齐（关闭后使用顶部偏移）</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">主文本框</div>
+          <div class="panel-content">
+            <div class="grid-2">
+              <div><label>X</label><input type="number" data-field="box_left"></div>
+              <div><label>Y</label><input type="number" data-field="box_top"></div>
+              <div><label>W</label><input type="number" data-field="box_width"></div>
+              <div><label>H</label><input type="number" data-field="box_height"></div>
+            </div>
+            <div class="grid-2">
+              <div><label>圆角</label><input type="number" data-field="radius"></div>
+              <div><label>内边距</label><input type="number" data-field="padding"></div>
+              <div><label>字号</label><input type="number" data-field="font_size"></div>
+              <div><label>行高</label><input type="number" data-field="line_height" step="0.1"></div>
+            </div>
+            <div class="grid-2">
+              <div><label>字体</label><select id="bodyFontSelect"></select></div>
+              <div><label>颜色</label><input type="color" id="textColorInput"></div>
+            </div>
+            <div class="grid-2">
+              <div><label>描边宽度</label><input type="number" data-field="text_stroke_width" min="0" value="0"></div>
+              <div><label>描边颜色</label><input type="color" data-field="text_stroke_color" value="#000000"></div>
+            </div>
+          </div>
+        </div>
+
+
+        <div class="panel-section">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">图层管理</div>
+          <div class="panel-content">
+            <div class="layer-list" id="layerList">
+            </div>
+            <div class="btn-group">
+              <button class="btn-secondary" id="addOverlayBtn">+ 文本层</button>
+              <button class="btn-secondary" id="addGlassBtn">+ 毛玻璃层</button>
+              <button class="btn-secondary" id="addImageOverlayBtn">+ 组件层</button>
+            </div>
+
+            <div id="overlayEditor" style="display:none; margin-top:12px; border-top:1px solid var(--panel-border); padding-top:12px;">
+              <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                <label style="color:var(--accent-color)">编辑选中图层</label>
+                <button class="btn-danger" id="removeOverlayBtn" style="padding:2px 8px; flex:none;">删除</button>
+              </div>
+
+              <div id="overlayTypeControls">
+                <label>图层类型</label>
+                <select id="overlayTypeSelect">
+                  <option value="text">文本层</option>
+                  <option value="glass">毛玻璃层</option>
+                  <option value="image">组件层</option>
+                </select>
+              </div>
+
+              <div id="overlayTextFields" style="display:none;">
+                <label>内容 / 文本</label>
+                <textarea id="overlayTextInput" rows="3" style="width:100%;"></textarea>
+              </div>
+
+              <div id="overlayImageFields" style="display:none;">
+                <label>组件素材</label>
+                <select id="overlayImageSelect"></select>
+              </div>
+
+              <div class="grid-2" style="margin-top:8px;">
+                <div><label>X</label><input type="number" id="overlayLeftInput"></div>
+                <div><label>Y</label><input type="number" id="overlayTopInput"></div>
+                <div><label>W</label><input type="number" id="overlayWidthInput"></div>
+                <div><label>H</label><input type="number" id="overlayHeightInput"></div>
+                <div><label>Z-Index</label><input type="number" id="overlayZIndexInput"></div>
+                <div><label>透明度</label><input type="number" id="overlayOpacityInput" step="0.1" max="1"></div>
+              </div>
+
+              <div class="grid-2" id="overlayFontControls" style="display:none;">
+                <div><label>字体</label><select id="overlayFontSelect"></select></div>
+                <div><label>字号</label><input type="number" id="overlayFontSizeInput"></div>
+                <div><label>颜色</label><input type="color" id="overlayColorInput"></div>
+                <div class="toggle-row"><input type="checkbox" id="overlayBoldInput" /><span>加粗</span></div>
+                <div><label>描边宽度</label><input type="number" id="overlayStrokeWidthInput" min="0"></div>
+                <div><label>描边颜色</label><input type="color" id="overlayStrokeColorInput" value="#000000"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">情绪标签管理</div>
+          <div class="panel-content">
+            <p class="helper-text">在回答中使用 &key& 即可触发对应情绪与差分。保存后立即生效。</p>
+            <div id="emotionList" class="emotion-list"></div>
+            <div class="btn-group">
+              <button class="btn-secondary" id="addEmotionBtn" type="button">新增标签</button>
+              <button class="btn-danger" id="resetEmotionBtn" type="button">恢复默认</button>
+            </div>
+            <button class="btn-primary" id="saveEmotionBtn" type="button" style="margin-top:12px;">保存情绪配置</button>
+          </div>
+        </div>
+
+        <div class="panel-section collapsed">
+          <div class="panel-header" onclick="this.parentElement.classList.toggle('collapsed')">资源上传</div>
+          <div class="panel-content">
+            <div class="upload-grid">
+              <div class="upload-card">
+                <h4>组件素材</h4>
+                <p>PNG / WebP / GIF，上传后可在图层组件中使用。</p>
+                <div class="upload-controls">
+                  <input type="file" id="componentUpload" accept=".png,.webp,.gif">
+                  <button class="btn-secondary" id="uploadComponentBtn">传组件</button>
+                </div>
+              </div>
+              <div class="upload-card">
+                <h4>字体文件</h4>
+                <p>TTF / OTF，上传后可在主文本框或图层字体下拉中选择。</p>
+                <div class="upload-controls">
+                  <input type="file" id="fontUpload" accept=".ttf,.otf">
+                  <button class="btn-secondary" id="uploadFontBtn">传字体</button>
+                </div>
+              </div>
+              <div class="upload-card">
+                <h4>背景图片</h4>
+                <p>PNG / JPG / WebP，支持批量上传，可为不同风格建立分组。</p>
+                <div class="upload-select-row">
+                  <select id="backgroundGroupUploadSelect" title="请选择背景分组">
+                    <option value="">选择已有分组</option>
+                  </select>
+                  <input type="text" id="backgroundGroupCustom" placeholder="自定义分组 (仅英文)">
+                </div>
+                <div class="upload-controls">
+                  <input type="file" id="backgroundUpload" accept=".png,.jpg,.jpeg,.webp" multiple>
+                  <button class="btn-secondary" id="uploadBackgroundBtn">传背景</button>
+                </div>
+                <p class="helper-text">文件将保存到 data/.../backgrounds/&lt;分组&gt;/</p>
+              </div>
+              <div class="upload-card">
+                <h4>立绘角色与情绪</h4>
+                <p>先选择角色分组（仅英文/数字/下划线/连字符），再选择情绪或自定义名称。</p>
+                <div class="upload-select-row">
+                  <select id="characterRoleUploadSelect" title="请选择立绘所属角色分组">
+                    <option value="">角色分组</option>
+                  </select>
+                  <input type="text" id="characterRoleCustom" placeholder="自定义角色 (仅英文)">
+                </div>
+                <div class="upload-select-row">
+                  <select id="characterEmotionSelect" title="请选择该立绘对应的情绪/差分">
+                    <option value="">情绪 / 差分</option>
+                  </select>
+                  <input type="text" id="characterEmotionCustom" placeholder="自定义情绪 (可选)">
+                </div>
+                <div class="upload-controls">
+                  <input type="file" id="characterUpload" accept=".png,.webp">
+                  <button class="btn-secondary" id="uploadCharacterBtn">传立绘</button>
+                </div>
+                <p class="helper-text">文件将保存到 data/.../characters/&lt;角色&gt;/&lt;情绪&gt;/</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script src="/api/plugin/page/bridge-sdk.js"></script>
+  <script src="./bridge-proxy.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

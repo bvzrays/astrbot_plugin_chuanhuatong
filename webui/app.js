@@ -67,6 +67,9 @@ const inputs = {
 const token = new URLSearchParams(location.search).get('token') || '';
 const authHeader = token ? { 'Authorization': `Bearer ${token}` } : {};
 const suffix = token ? `?token=${encodeURIComponent(token)}` : '';
+const pluginViewBridge = window.AstrBotPluginView || null;
+const assetUrlCache = new Map();
+const assetUrlPending = new Map();
 
 function buildQueryUrl(path, extra = {}) {
   const params = new URLSearchParams();
@@ -609,6 +612,33 @@ function resolveSelectedBackgroundGroupSlug() {
 
 const getUrl = (name, type) => {
   if(!name) return '';
+  if(pluginViewBridge) {
+    const key = `${type}:${name}`;
+    if(assetUrlCache.has(key)) return assetUrlCache.get(key) || '';
+    if(!assetUrlPending.has(key)) {
+      const pending = pluginViewBridge.apiGet(
+        `view-assets/${type}/${encodeURIComponent(name)}`
+      ).then(payload => {
+        if(!payload || !payload.data_base64) throw new Error('Asset response is empty');
+        const mime = payload.content_type || 'application/octet-stream';
+        const dataUrl = `data:${mime};base64,${payload.data_base64}`;
+        assetUrlCache.set(key, dataUrl);
+        return dataUrl;
+      }).catch(error => {
+        assetUrlCache.set(key, null);
+        console.warn('Failed to load plugin asset', name, error);
+        return null;
+      }).finally(() => assetUrlPending.delete(key));
+      assetUrlPending.set(key, pending);
+      pending.then(dataUrl => {
+        if(dataUrl) {
+          renderCanvas();
+          updatePreviewImages();
+        }
+      });
+    }
+    return '';
+  }
   if(type === 'bg') return `/api/backgrounds/raw/${encodeURIComponent(name)}${suffix}`;
   if(type === 'char') return `/api/characters/raw/${encodeURIComponent(name)}${suffix}`;
   if(type === 'font') return `/api/fonts/raw/${encodeURIComponent(name)}${suffix}`;
@@ -624,6 +654,8 @@ function loadFont(fontName) {
   // 检查是否已经加载
   const fontId = `font-${fontName.replace(/[^a-zA-Z0-9]/g, '-')}`;
   if(document.getElementById(fontId)) return;
+  const fontUrl = getUrl(fontName, 'font');
+  if(!fontUrl) return;
 
   // 创建@font-face
   const style = document.createElement('style');
@@ -633,7 +665,7 @@ function loadFont(fontName) {
   style.textContent = `
     @font-face {
       font-family: "${fontName}";
-      src: url("${getUrl(fontName, 'font')}") format("${fontFormat}");
+      src: url("${fontUrl}") format("${fontFormat}");
     }
   `;
   document.head.appendChild(style);
