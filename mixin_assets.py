@@ -147,7 +147,7 @@ class AssetMixin:
                 target_dir.mkdir(parents=True, exist_ok=True)
                 request = urllib.request.Request(
                     REMOTE_ASSET_BASE + remote_name,
-                    headers={"User-Agent": "astrbot_plugin_chuanhuatong/2.6.0"},
+                    headers={"User-Agent": "astrbot_plugin_chuanhuatong/2.6.1"},
                 )
                 with urllib.request.urlopen(request, timeout=45) as response:
                     data = response.read(64 * 1024 * 1024 + 1)

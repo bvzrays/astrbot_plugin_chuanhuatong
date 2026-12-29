@@ -154,7 +154,7 @@ class WebUIMixin:
         role = str(request.query.get("role", "")).strip() or None
         bg_group = str(request.query.get("bg_group", "")).strip() or None
         preview = {
-            "background": self._random_background_data(bg_group),
+            "background": await asyncio.to_thread(self._random_background_data, bg_group),
             "character": self._preview_character(role),
         }
         return web.json_response(preview)
@@ -357,7 +357,7 @@ class WebUIMixin:
     async def _handle_background_file(self, request: web.Request):
         await self._authorize(request)
         name = request.match_info.get("name", "")
-        path = self._resolve_background_file(name)
+        path = await asyncio.to_thread(self._resolve_background_file, name)
         if not path:
             raise web.HTTPNotFound()
         return web.FileResponse(path)
@@ -373,7 +373,7 @@ class WebUIMixin:
     async def _handle_font_file(self, request: web.Request):
         await self._authorize(request)
         name = request.match_info.get("name", "")
-        path = self._resolve_font_path(name)
+        path = await asyncio.to_thread(self._resolve_font_path, name)
         if not path:
             raise web.HTTPNotFound()
         suffix = Path(path).suffix.lower()
