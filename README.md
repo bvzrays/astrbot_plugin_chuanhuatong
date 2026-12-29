@@ -5,7 +5,7 @@
 
 ## 公网环境请注意配置token！  点个star谢谢喵
 ## ✨ BUG反馈群：870543663 ✨
-> **当前版本：v2.5.0**
+> **当前版本：v2.6.0**
 
 ![views](https://count.getloli.com/get/@astrbotchuanhuatong?theme=booru-jaypee)
 
@@ -68,11 +68,15 @@
 
 ## AstrBot 侧边栏 WebUI
 
-从 v2.5.0 起，布局编辑器可通过 AstrBot 插件可视化视图打开。插件重载后，在 WebUI 的插件详情页打开 **传话筒布局编辑器**。该入口会嵌入插件原有布局编辑器服务，因此保留现有预设、素材管理和渲染预览功能。
+布局编辑器可通过 AstrBot 插件可视化视图打开。插件重载后，在 WebUI 的插件详情页打开 **传话筒布局编辑器**。该入口会嵌入插件原有布局编辑器服务，因此保留现有预设、素材管理和渲染预览功能。
 
 首次打开时填写插件 WebUI 监听端口（默认 `18765`）。如果配置了 `webui_token`，也需要在页面中输入相同 token。插件视图受 AstrBot iframe 沙箱保护，连接信息不会持久化。AstrBot 使用 HTTPS 时，浏览器可能会拦截 HTTP 插件服务的内嵌页面，此时可使用页面提供的“新窗口打开”入口，或为插件 WebUI 配置 HTTPS 反向代理。
 
 该视图遵循 AstrBot 插件可视化视图目录规范，入口位于 `views/layout-editor/index.html`，中英文标题位于 `.astrbot-plugin/i18n/`。独立 WebUI 地址仍可用，默认是 `http://127.0.0.1:18765`。
+
+### 在线字体与内置背景
+
+为控制安装包大小，内置字体和默认背景会在首次使用时从 GitHub Release 按需下载，并校验 SHA-256 后缓存到 AstrBot 插件数据目录。首次使用这些资源需要网络连接。下载失败时，渲染会继续尝试系统字体和其他可用背景。
 
 ## 安装与启用
 
@@ -235,12 +239,14 @@ AstrBot/data/plugin_data/astrbot_plugin_chuanhuatong/
 ├── presets/            # 多预设 JSON，每个文件对应一个布局
 ├── zujian/             # WebUI 上传的额外组件（PNG/WebP/GIF）
 ├── characters/         # WebUI 上传的立绘，支持 <角色>/<情绪>/ 文件夹结构
+├── builtin_backgrounds/ # 在线下载并缓存的内置背景
 └── fonts/              # WebUI 上传的字体文件
 ```
 
 - 默认情况下，路径位于 `AstrBot/data/plugin_data/astrbot_plugin_chuanhuatong/`；若 AstrBot 被配置为使用其他数据根目录，插件会在日志中输出实际路径，可据此定位文件。
 - 立绘目录推荐结构：`characters/<角色名>/<情绪名>/<文件>`，例如 `characters/白毛/happy/001.png`。
 - 直接将组件 / 立绘 / 字体文件放入上述目录（及其子目录）也会被 WebUI 识别。
+- 内置字体和默认背景在首次使用时在线下载，缓存于 `fonts/` 与 `builtin_backgrounds/`。
 - 用户上传的组件与字体会与插件内置的文件一起出现在下拉列表中，可在 WebUI 中统一管理。
 
 <img width="742" height="340" alt="image" src="https://github.com/user-attachments/assets/b9e36b2d-dd5f-4f8f-80e3-510b9be906cd" />

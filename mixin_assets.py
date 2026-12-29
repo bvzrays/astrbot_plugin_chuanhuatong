@@ -1,9 +1,12 @@
 """Asset discovery and resolution mixin for 传话筒 plugin."""
 
 import base64
+import hashlib
 import mimetypes
 import os
 import random
+import threading
+import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -11,6 +14,44 @@ from astrbot.api import logger
 
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+REMOTE_ASSET_BASE = (
+    "https://github.com/bvzrays/astrbot_plugin_chuanhuatong/"
+    "releases/download/v2.6.0/"
+)
+REMOTE_FONTS = {
+    "AlibabaPuHuiTi-3-45-Light.ttf": (
+        "font-alibaba-puhuiti.ttf",
+        "2f92bac7082def2703a72c4ff2c87cb2e635ecdaad0bbeb3b9aa0ce5b181de6b",
+    ),
+    "方正清刻本悦宋简体.ttf": (
+        "font-fz-yuesong.ttf",
+        "80e23be5802f9283f34db0b9fcfb785a2c70666d0a398a62889561cfac4a470c",
+    ),
+    "方正隶书繁体.ttf": (
+        "font-fz-lishu.ttf",
+        "b8406d2e49f89ed47f73a4de37c9be60b8f80cea26523d260bfe49b815c075ab",
+    ),
+    "方正风雅宋简体.ttf": (
+        "font-fz-fengya.ttf",
+        "f51aac89571e0957ebedc7820b70f37b1d1f7994b750ef3a22cdf602e5422fd5",
+    ),
+}
+REMOTE_BACKGROUNDS = {
+    "Background_012_001.png": (
+        "background-012-001.png",
+        "dd24d3f6e79012c5023848a323f158a70630be2089a80a795fb988f0bd8955b8",
+    ),
+    "Background_022_002.png": (
+        "background-022-002.png",
+        "420c5de98ead1bc5279db3054d7c00dacae5a63cce7016f95190b843b7a0789d",
+    ),
+    "Background_029_002.png": (
+        "background-029-002.png",
+        "06ff76b528958725c5dc0cd9b8b02272cefd5ed1fb41cc77d8b40a1016599269",
+    ),
+}
+_REMOTE_ASSET_LOCKS: dict[str, threading.Lock] = {}
+_REMOTE_ASSET_LOCKS_GUARD = threading.Lock()
 
 
 class AssetMixin:
@@ -56,6 +97,8 @@ class AssetMixin:
                             names[f.name] = f
             except Exception:
                 continue
+        for name in REMOTE_FONTS:
+            names.setdefault(name, self._font_dir / name)
         return sorted(names.keys())
 
     def _resolve_font_path(self, name: str) -> Optional[str]:
@@ -68,7 +111,61 @@ class AssetMixin:
             candidate = directory / safe_name
             if candidate.exists():
                 return str(candidate)
+        if safe_name in REMOTE_FONTS:
+            downloaded = self._download_remote_asset("font", safe_name, self._font_dir)
+            if downloaded:
+                return str(downloaded)
         return None
+
+    def _download_remote_asset(self, kind: str, name: str, target_dir: Path) -> Optional[Path]:
+        manifest = REMOTE_FONTS if kind == "font" else REMOTE_BACKGROUNDS
+        source = manifest.get(name)
+        if not source:
+            return None
+        remote_name, expected_sha256 = source
+        target = target_dir / name
+        if target.is_file():
+            try:
+                if hashlib.sha256(target.read_bytes()).hexdigest() == expected_sha256:
+                    return target
+                target.unlink()
+            except OSError:
+                return None
+
+        lock_key = f"{target_dir.resolve()}::{name}"
+        with _REMOTE_ASSET_LOCKS_GUARD:
+            lock = _REMOTE_ASSET_LOCKS.setdefault(lock_key, threading.Lock())
+        with lock:
+            if target.is_file():
+                try:
+                    if hashlib.sha256(target.read_bytes()).hexdigest() == expected_sha256:
+                        return target
+                except OSError:
+                    return None
+            partial = target.with_name(target.name + ".download")
+            try:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                request = urllib.request.Request(
+                    REMOTE_ASSET_BASE + remote_name,
+                    headers={"User-Agent": "astrbot_plugin_chuanhuatong/2.6.0"},
+                )
+                with urllib.request.urlopen(request, timeout=45) as response:
+                    data = response.read(64 * 1024 * 1024 + 1)
+                if len(data) > 64 * 1024 * 1024:
+                    raise ValueError("asset is larger than the 64 MiB limit")
+                if hashlib.sha256(data).hexdigest() != expected_sha256:
+                    raise ValueError("SHA-256 mismatch")
+                partial.write_bytes(data)
+                os.replace(partial, target)
+                logger.info("[传话筒] 已在线下载内置%s：%s", "字体" if kind == "font" else "背景", name)
+                return target
+            except Exception as exc:
+                try:
+                    partial.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                logger.warning("[传话筒] 在线下载内置资源失败（%s）：%s", name, exc)
+                return None
 
     # ------------------------------------------------------------------
     # Character listing & resolution
@@ -174,6 +271,16 @@ class AssetMixin:
         except Exception:
             pass
         try:
+            for f in self._downloaded_bg_dir.iterdir():
+                if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES:
+                    entries.append(f"builtin::{f.name}")
+        except Exception:
+            pass
+        existing_builtin = {Path(item.split("::", 1)[1]).name for item in entries if item.startswith("builtin::")}
+        entries.extend(
+            f"builtin::{name}" for name in REMOTE_BACKGROUNDS if name not in existing_builtin
+        )
+        try:
             for folder in self._user_bg_dir.iterdir():
                 if not folder.is_dir():
                     continue
@@ -192,7 +299,11 @@ class AssetMixin:
 
     def _list_background_groups(self) -> list[dict[str, Any]]:
         groups: list[dict[str, Any]] = []
-        builtin_count = self._count_images_in_dir(self._bg_dir)
+        builtin_names = {
+            f.name for folder in (self._bg_dir, self._downloaded_bg_dir)
+            for f in folder.iterdir() if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES
+        }
+        builtin_count = len(builtin_names | set(REMOTE_BACKGROUNDS))
         if builtin_count:
             groups.append({"id": "builtin", "label": "内置背景", "count": builtin_count})
         try:
@@ -226,7 +337,7 @@ class AssetMixin:
         target = (group or "__auto__").strip()
         if target and target not in {"__auto__", "__random__"}:
             if target == "builtin":
-                path = self._pick_random_asset(self._bg_dir, IMAGE_SUFFIXES)
+                path = self._pick_builtin_background_path()
                 if path:
                     return path
             elif target.startswith("user::"):
@@ -250,7 +361,27 @@ class AssetMixin:
             path = self._pick_random_asset(directory, IMAGE_SUFFIXES)
             if path:
                 return path
-        return self._pick_random_asset(self._bg_dir, IMAGE_SUFFIXES)
+        return self._pick_builtin_background_path()
+
+    def _pick_builtin_background_path(self) -> str:
+        local_paths: list[Path] = []
+        for directory in (self._bg_dir, self._downloaded_bg_dir):
+            try:
+                local_paths.extend(
+                    f for f in directory.iterdir()
+                    if f.is_file() and f.suffix.lower() in IMAGE_SUFFIXES
+                )
+            except OSError:
+                continue
+        remote_names = [name for name in REMOTE_BACKGROUNDS if not any(p.name == name for p in local_paths)]
+        choices = [*local_paths, *remote_names]
+        if not choices:
+            return ""
+        chosen = random.choice(choices)
+        if isinstance(chosen, Path):
+            return str(chosen)
+        downloaded = self._download_remote_asset("background", chosen, self._downloaded_bg_dir)
+        return str(downloaded) if downloaded else ""
 
     def _resolve_background_file(self, name: str) -> str:
         if not name:
@@ -265,9 +396,13 @@ class AssetMixin:
                     return str(target)
         elif name.startswith("builtin::"):
             safe = Path(name.split("::", 1)[1]).name
-            candidate = self._bg_dir / safe
-            if candidate.exists():
-                return str(candidate)
+            for directory in (self._bg_dir, self._downloaded_bg_dir):
+                candidate = directory / safe
+                if candidate.exists():
+                    return str(candidate)
+            downloaded = self._download_remote_asset("background", safe, self._downloaded_bg_dir)
+            if downloaded:
+                return str(downloaded)
         safe = Path(name).name
         candidate = self._bg_dir / safe
         if candidate.exists():

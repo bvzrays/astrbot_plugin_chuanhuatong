@@ -52,7 +52,7 @@ except Exception:
 _PLUGIN_ID = _META.get("name", "astrbot_plugin_chuanhuatong")
 _PLUGIN_AUTHOR = _META.get("author", "bvzrays")
 _PLUGIN_DESC = _META.get("desc", "传话筒：将 Bot 的文字回复渲染为 Gal 风立绘对话框")
-_PLUGIN_VERSION = str(_META.get("version", "2.5.0")).lstrip("vV")
+_PLUGIN_VERSION = str(_META.get("version", "2.6.0")).lstrip("vV")
 _PLUGIN_REPO = _META.get("repo", "https://github.com/bvzrays/astrbot_plugin_chuanhuatong")
 
 
@@ -120,6 +120,8 @@ class ChuanHuaTongPlugin(
         self._builtin_font_dir.mkdir(parents=True, exist_ok=True)
 
         self._data_dir = self._resolve_data_dir()
+        self._downloaded_bg_dir = self._data_dir / "builtin_backgrounds"
+        self._downloaded_bg_dir.mkdir(parents=True, exist_ok=True)
         self._component_dir = self._data_dir / "zujian"
         self._component_dir.mkdir(parents=True, exist_ok=True)
         self._font_dir = self._data_dir / "fonts"
